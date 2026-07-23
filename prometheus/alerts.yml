@@ -1,0 +1,75 @@
+groups:
+  - name: data_quality_alerts
+    rules:
+      # --- Freshness / "silently stopped updating" ---------------------------
+      - alert: DatasetStaleNoRecentUpdate
+        expr: (time() - dq_dataset_last_success_timestamp_seconds) > 300
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Dataset {{ $labels.dataset }} has not updated recently"
+          description: >
+            {{ $labels.dataset }} last had a successful pipeline run
+            {{ $value | humanizeDuration }} ago. This exceeds the expected
+            freshness window (5m) and likely means the pipeline for this
+            dataset has silently stopped updating.
+
+      - alert: DatasetVeryStale
+        expr: (time() - dq_dataset_last_success_timestamp_seconds) > 1800
+        for: 0m
+        labels:
+          severity: page
+        annotations:
+          summary: "Dataset {{ $labels.dataset }} has been stale for 30+ minutes"
+          description: >
+            {{ $labels.dataset }} has had no successful update for over 30
+            minutes. Page on-call: this is very likely a dead or broken
+            upstream pipeline, not just a slow run.
+
+      # --- Data quality: null rate --------------------------------------------
+      - alert: DatasetHighNullRate
+        expr: dq_dataset_null_rate_ratio > 0.10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Dataset {{ $labels.dataset }} has an elevated null rate"
+          description: >
+            {{ $labels.dataset }} null rate is {{ $value | humanizePercentage }},
+            above the 10% warning threshold. Check upstream source quality.
+
+      - alert: DatasetCriticalNullRate
+        expr: dq_dataset_null_rate_ratio > 0.30
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Dataset {{ $labels.dataset }} null rate is critical"
+          description: >
+            {{ $labels.dataset }} null rate is {{ $value | humanizePercentage }},
+            above the 30% critical threshold. Downstream consumers of this
+            dataset should be considered at risk.
+
+      # --- Pipeline reliability --------------------------------------------
+      - alert: DatasetRowCountDroppedToZero
+        expr: dq_dataset_row_count == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Dataset {{ $labels.dataset }} loaded zero rows"
+          description: >
+            The most recent successful run for {{ $labels.dataset }} loaded
+            0 rows. This usually indicates an upstream extraction failure
+            that is not being surfaced as a hard pipeline error.
+
+      - alert: PipelineRepeatedFailures
+        expr: increase(dq_pipeline_run_total{status="failure"}[15m]) >= 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "Pipeline for {{ $labels.dataset }} is failing repeatedly"
+          description: >
+            {{ $labels.dataset }} has recorded {{ $value }} failed runs in
+            the last 15 minutes.
